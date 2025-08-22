@@ -12,7 +12,7 @@ dist
 dist-ssr
 *.local
 
-var/*.html
+var/
 
 # Editor directories and files
 .vscode/*

@@ -1,18 +1,21 @@
-import puppeteer, { Page } from 'puppeteer';
-import fs from 'fs';
-import path from 'path';
-import * as cheerio from 'cheerio';
+import fs                from 'fs';
+import * as cheerio      from 'cheerio';
+import open              from 'open';
+import path              from 'path';
+import puppeteer, {Page} from 'puppeteer';
+
+const ROOT_URL = 'https://cyberpunk.fandom.com';
 
 const loadHtml = async (
     file: string,
     page: Page,
-    url: string,
+    uri: string,
 ): Promise<string> => {
     if (fs.existsSync(file)) {
         return fs.readFileSync(file, 'utf8');
     }
 
-    await page.goto('https://cyberpunk.fandom.com' + url, { waitUntil: 'load' });
+    await page.goto(ROOT_URL + uri, { waitUntil: 'load' });
 
     const timeout = 2000 * Math.random();
 
@@ -31,7 +34,13 @@ const loadHtml = async (
         fs.mkdirSync(varDir, { recursive: true });
     }
 
-    const browser = await puppeteer.launch();
+    const resultTxtFile = path.join(varDir, 'result.txt');
+    if (!fs.existsSync(resultTxtFile)) {
+        fs.writeFileSync(resultTxtFile, '', 'utf8');
+    }
+    const resultTxt = fs.readFileSync(resultTxtFile, 'utf8');
+
+    const browser = await puppeteer.launch({ headless: false });
     const page = await browser.newPage();
 
     const rootHtmlFile = path.join(varDir, 'rootHtml.html');
@@ -43,7 +52,8 @@ const loadHtml = async (
         .map(anchor => $(anchor).attr('href'))
         .filter(Boolean) as Array<string>;
 
-    for (const rootHref of new Set([rootHrefs[0]])) {
+    const htmls: Record<string, string> = {};
+    for (const rootHref of new Set(rootHrefs)) {
         const name = rootHref
             .replace(/^\/+/, '')
             .replace(/[\/\\:*?"<>|]/g, '_');
@@ -52,19 +62,93 @@ const loadHtml = async (
 
         try {
             const html = await loadHtml(htmlFile, page, rootHref);
+            htmls[rootHref] = html;
         } catch (error) {
             console.error(`Error loading ${rootHref}:`, error);
-
-            continue;
         }
-
-        const $ = cheerio.load(rootHtml);
-        const hrefs = $('a')
-            .toArray()
-            .map(anchor => $(anchor).attr('href'))
-            .filter(Boolean) as Array<string>;
-        console.debug(new Set(hrefs));
     }
 
     await browser.close();
+
+    const resultHtmlFile = path.join(varDir, 'resultHtml.html');
+    let resultHtml = `<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Cyberpunk 2077 Iconic Weapons</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+            table {
+                border-collapse: collapse;
+                width: 80%;
+                margin: 2em auto;
+                font-family: Arial, sans-serif;
+            }
+            th, td {
+                border: 1px solid #ccc;
+                padding: 0.5em 1em;
+                text-align: left;
+            }
+            th {
+                background: #f4f4f4;
+            }
+            tr.found {
+                background: #00FF00;
+            }
+            tr.not-found {
+                background: #FF0000;
+            }
+            a {
+                color: #0074d9;
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
+        </style>
+    </head>
+    <body>
+        <h1 style="text-align:center;">Cyberpunk 2077 Iconic Weapons</h1>
+        <table>
+            <thead>
+                <tr>
+                    <th>URL</th>
+                    <th>Content</th>
+                </tr>
+            </thead>
+        <tbody>`;
+
+    for (const [href, html] of Object.entries(htmls)) {
+        const $ = cheerio.load(html);
+        const ul = $('#Acquisition')
+            .parent()
+            .next('ul')
+            .html()
+            ?.replaceAll('href="/wiki/', `target="_blank" href="${ROOT_URL}/wiki`) ?? '<li>?</li>';
+
+        const className = resultTxt.includes(href)
+            ? 'found'
+            : 'not-found';
+
+        resultHtml += `<tr class="${className}">
+    <td>
+        <a
+            href="${ROOT_URL}${href}"
+            target="_blank"
+        >${href}</a>
+    </td>
+    <td>
+        <ul>${ul}</ul>
+    </td>
+</tr>`;
+    }
+
+    resultHtml += `</tbody>
+        </table>
+    </body>
+</html>`;
+
+    fs.writeFileSync(resultHtmlFile, resultHtml, 'utf8');
+
+    await open(resultHtmlFile);
 })();
