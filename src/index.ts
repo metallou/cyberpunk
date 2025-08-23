@@ -124,7 +124,7 @@ const loadHtml = async (
             .parent()
             .next('ul')
             .html()
-            ?.replaceAll('href="/wiki/', `target="_blank" href="${ROOT_URL}/wiki`) ?? '<li>?</li>';
+            ?.replaceAll('href="/wiki/', `target="_blank" href="${ROOT_URL}/wiki/`) ?? '<li>?</li>';
 
         const className = resultTxt.includes(href)
             ? 'found'
