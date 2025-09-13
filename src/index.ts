@@ -2,18 +2,41 @@ import fs                from 'fs';
 import * as cheerio      from 'cheerio';
 import open              from 'open';
 import path              from 'path';
-import puppeteer, {Page} from 'puppeteer';
+import puppeteer, {Browser, Page} from 'puppeteer';
 
 const ROOT_URL = 'https://cyberpunk.fandom.com';
 
+let browser: Browser | null = null;
+
+const openBrowser = async (): Promise<Browser> => {
+    if (browser !== null) {
+        return browser;
+    }
+
+    browser = await puppeteer.launch({headless: false});
+
+    return browser;
+};
+
+const closeBrowser = async (): Promise<void> => {
+    if (browser === null) {
+        return;
+    } 
+ 
+    await browser.close();
+    browser = null;
+};
+
 const loadHtml = async (
     file: string,
-    page: Page,
     uri: string,
 ): Promise<string> => {
     if (fs.existsSync(file)) {
         return fs.readFileSync(file, 'utf8');
     }
+
+    const browser = await openBrowser();
+    const page = await browser.newPage();
 
     await page.goto(ROOT_URL + uri, { waitUntil: 'load' });
 
@@ -40,11 +63,8 @@ const loadHtml = async (
     }
     const resultTxt = fs.readFileSync(resultTxtFile, 'utf8');
 
-    const browser = await puppeteer.launch({ headless: false });
-    const page = await browser.newPage();
-
     const rootHtmlFile = path.join(varDir, 'rootHtml.html');
-    const rootHtml = await loadHtml(rootHtmlFile, page, '/wiki/Category:Cyberpunk_2077_Iconic_weapons');
+    const rootHtml = await loadHtml(rootHtmlFile, '/wiki/Category:Cyberpunk_2077_Iconic_weapons');
 
     const $ = cheerio.load(rootHtml);
     const rootHrefs = $('.category-page__members a')
@@ -61,14 +81,14 @@ const loadHtml = async (
         const htmlFile = path.join(varDir, `${name}.html`);
 
         try {
-            const html = await loadHtml(htmlFile, page, rootHref);
+            const html = await loadHtml(htmlFile, rootHref);
             htmls[rootHref] = html;
         } catch (error) {
             console.error(`Error loading ${rootHref}:`, error);
         }
     }
 
-    await browser.close();
+    await closeBrowser();
 
     const resultHtmlFile = path.join(varDir, 'resultHtml.html');
     let resultHtml = `<!DOCTYPE html>
@@ -91,12 +111,6 @@ const loadHtml = async (
             }
             th {
                 background: #f4f4f4;
-            }
-            tr.found {
-                background: #00FF00;
-            }
-            tr.not-found {
-                background: #FF0000;
             }
             a {
                 color: #0074d9;
@@ -126,11 +140,11 @@ const loadHtml = async (
             .html()
             ?.replaceAll('href="/wiki/', `target="_blank" href="${ROOT_URL}/wiki/`) ?? '<li>?</li>';
 
-        const className = resultTxt.includes(href)
-            ? 'found'
-            : 'not-found';
+        if (resultTxt.includes(href)) {
+            continue;
+        }
 
-        resultHtml += `<tr class="${className}">
+        resultHtml += `<tr>
     <td>
         <a
             href="${ROOT_URL}${href}"
